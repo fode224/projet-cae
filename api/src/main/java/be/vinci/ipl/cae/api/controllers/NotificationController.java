@@ -1,0 +1,122 @@
+package be.vinci.ipl.cae.api.controllers;
+
+import be.vinci.ipl.cae.api.models.dtos.NotificationDto;
+import be.vinci.ipl.cae.api.models.dtos.NotificationResponseDto;
+import be.vinci.ipl.cae.api.models.entities.Member;
+import be.vinci.ipl.cae.api.models.entities.Notification;
+import be.vinci.ipl.cae.api.models.mappers.NotificationMapper;
+import be.vinci.ipl.cae.api.services.NotificationService;
+import jakarta.validation.Valid;
+import java.util.NoSuchElementException;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * Controller for managing notifications.
+ */
+@RestController
+@RequestMapping("/members")
+public class NotificationController {
+
+  private final NotificationService notificationService;
+  private final NotificationMapper notificationMapper;
+
+  /**
+   * Creates a new NotificationController.
+   *
+   * @param notificationService the notification service
+   * @param notificationMapper  the dto mapper
+   */
+  public NotificationController(NotificationService notificationService,
+      NotificationMapper notificationMapper) {
+    this.notificationService = notificationService;
+    this.notificationMapper = notificationMapper;
+  }
+
+  /**
+   * Gets all notifications of a member(optional filter by read status).
+   *
+   * @param id            the id
+   * @param read          the read
+   * @param currentMember the current member
+   * @return the notifications of member
+   */
+  @GetMapping("/{id}/notifications")
+  @PreAuthorize("isAuthenticated()")
+  public Iterable<NotificationResponseDto> getNotificationsOfMember(@PathVariable long id,
+      @RequestParam(required = false) Boolean read,
+      @AuthenticationPrincipal Member currentMember) {
+
+    if (!currentMember.getId().equals(id)) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    }
+
+    try {
+      Iterable<Notification> notifications = read == null
+          ? notificationService.getAllNotificationByMember(id)
+          : notificationService.getNotificationsByReadStatus(id, read);
+
+      return notificationMapper.toDtoList(notifications);
+    } catch (NoSuchElementException e) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
+    }
+  }
+
+  /**
+   * Sends a notification to a member.
+   *
+   * @param id  the id
+   * @param dto the dto
+   * @return the notification response dto
+   */
+  @PostMapping("/{id}/notifications")
+  @PreAuthorize("isAuthenticated()")
+  @ResponseStatus(HttpStatus.CREATED)
+  public NotificationResponseDto sendNotification(@PathVariable long id,
+      @Valid @RequestBody NotificationDto dto) {
+
+    Notification notification = new Notification(dto.type(), dto.message(), dto.sendDate());
+
+    try {
+      return notificationMapper.toDto(notificationService.send(id, notification));
+    } catch (NoSuchElementException e) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
+    }
+  }
+
+  /**
+   * Mark a notification as read.
+   *
+   * @param idMember       the id member
+   * @param idNotification the id notification
+   * @param currentMember  the current member
+   * @return the notification response dto
+   */
+  @PatchMapping("/{idMember}/notifications/{idNotification}")
+  @ResponseStatus(HttpStatus.OK)
+  @PreAuthorize("isAuthenticated()")
+  public NotificationResponseDto markNotificationAsRead(@PathVariable long idMember,
+      @PathVariable long idNotification, @AuthenticationPrincipal Member currentMember) {
+
+    if (!currentMember.getId().equals(idMember)) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    }
+
+    try {
+      return notificationMapper.toDto(notificationService.markNotificationRead(idNotification));
+    } catch (NoSuchElementException e) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
+    }
+  }
+}
